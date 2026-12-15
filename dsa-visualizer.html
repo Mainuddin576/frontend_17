@@ -1,0 +1,185 @@
+<title>Grid aur graph visualizer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Interactive DSA visualizer for two problems: Find All Groups of Farmland (LeetCode 1992) and Level of Node using BFS. Draw your own grid or graph and step through the algorithm.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono&display=swap">
+<style>
+/* survey sheet: controls on top, drawing left, readout right */
+:root{--bg:#eef3ee;--panel:#fff;--fg:#14231b;--mute:#57695f;--line:#c9d6cc;--accent:#1d6b4f;--on:#fff;--crop:#e2b33c;--hot:#c2472d;--soil:#dde6dd}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1713;--panel:#17221c;--fg:#e4eee7;--mute:#97aa9e;--line:#2c3d33;--accent:#6fcaa4;--on:#0f1713;--crop:#c99a2e;--hot:#f0795d;--soil:#22302a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1713;--panel:#17221c;--fg:#e4eee7;--mute:#97aa9e;--line:#2c3d33;--accent:#6fcaa4;--on:#0f1713;--crop:#c99a2e;--hot:#f0795d;--soil:#22302a;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 Inter,system-ui,sans-serif;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:900px;margin:auto;display:flex;flex-direction:column;gap:16px}
+h1{font:700 28px/1.2 "Space Grotesk",sans-serif;margin:0}
+h2{font:600 16px "Space Grotesk",sans-serif;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,input,textarea{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 14px}
+button{cursor:pointer}button.main,button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+@media(max-width:640px){.cols{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+#grid{display:grid;gap:4px;max-width:420px}
+.cell{aspect-ratio:1;padding:0;background:var(--soil);font:12px "JetBrains Mono",monospace;border:2px solid transparent}
+.cell.f{background:var(--crop);color:#14231b}
+.cell.done{border-color:var(--accent);border-width:4px}
+.cell.cur{border-color:var(--hot);border-width:4px}
+.mono{font-family:"JetBrains Mono",monospace;font-size:13px;overflow-wrap:anywhere}
+#fmsg,#gmsg{min-height:3.2em}
+.warn{color:var(--hot);font-weight:600}
+label{color:var(--mute)}
+textarea,input{width:100%}.row input{width:80px}
+svg{width:100%;height:auto;display:block}
+</style>
+<main>
+<h1>Grid aur graph visualizer</h1>
+<div class="row" role="tablist">
+<button role="tab" id="t1" aria-selected="true">Farmland (1992)</button>
+<button role="tab" id="t2" aria-selected="false">Level of Node (BFS)</button>
+</div>
+
+<section id="p1" class="cols">
+<div class="panel">
+<h2>Zameen</h2>
+<p style="margin-top:0;color:var(--mute)">Cell par click karke farmland (1) aur jungle (0) badlo.</p>
+<div id="grid"></div>
+</div>
+<div class="panel">
+<div class="row"><button class="main" id="frun">Run</button><button id="fstep">Step</button><button id="freset">Reset</button><button id="fclear">Clear grid</button></div>
+<p id="fmsg" aria-live="polite"></p>
+<h2>Output</h2>
+<div class="mono" id="fout"></div>
+</div>
+</section>
+
+<section id="p2" class="cols" hidden>
+<div class="panel"><svg id="svg" role="img" aria-label="Graph, level ke hisaab se"></svg></div>
+<div class="panel">
+<label for="adj">Adjacency list</label>
+<textarea id="adj" rows="2" class="mono">[[1,2],[0,3],[0,4],[1],[2]]</textarea>
+<div class="row" style="margin-block:8px"><label for="x">x</label><input id="x" type="number" value="4" min="0"><button id="ex2">Example 2</button></div>
+<div class="row"><button class="main" id="grun">Run</button><button id="gstep">Step</button><button id="greset">Reset</button></div>
+<p id="gmsg" aria-live="polite"></p>
+<h2>Queue</h2>
+<div class="mono" id="gq"></div>
+</div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let timer=null;
+const stop=()=>{clearInterval(timer);timer=null};
+const play=step=>{stop();timer=setInterval(()=>{if(!step())stop()},600)};
+
+/* Farmland */
+let land=[[1,0,0,0,0],[0,1,1,0,1],[0,1,1,0,1],[0,0,0,0,0],[1,1,1,0,1]];
+const R=5,C=5;let pos=0,groups=[],cur=-1;
+function rectOK(){
+  for(let r=0;r<R-1;r++)for(let c=0;c<C-1;c++)
+    if(land[r][c]+land[r][c+1]+land[r+1][c]+land[r+1][c+1]===3)return false;
+  return true;
+}
+function draw(){
+  const g=$('grid');const had=document.activeElement&&document.activeElement.dataset.i;
+  g.style.gridTemplateColumns=`repeat(${C},1fr)`;g.innerHTML='';
+  for(let i=0;i<R*C;i++){
+    const r=Math.floor(i/C),c=i%C,b=document.createElement('button');
+    b.className='cell'+(land[r][c]?' f':'');
+    if(groups.some(a=>r>=a[0]&&c>=a[1]&&r<=a[2]&&c<=a[3]))b.className+=' done';
+    if(i===cur)b.className+=' cur';
+    b.textContent=land[r][c];b.dataset.i=i;
+    b.setAttribute('aria-label',`row ${r} column ${c}: ${land[r][c]}`);
+    b.onclick=()=>{land[r][c]^=1;freset()};
+    g.appendChild(b);
+  }
+  if(had!==undefined)g.children[had].focus();
+  $('fout').textContent=JSON.stringify(groups);
+}
+function freset(){
+  stop();pos=0;groups=[];cur=-1;
+  const ok=rectOK();
+  $('fmsg').textContent=ok?'Run ya Step dabao.':'Koi group rectangle nahi hai. Problem sirf rectangle groups deta hai, grid theek karo.';
+  $('fmsg').className=ok?'':'warn';
+  $('frun').disabled=$('fstep').disabled=!ok;draw();
+}
+function fstep(){
+  if(pos>=R*C){cur=-1;$('fmsg').textContent=`Ho gaya. ${groups.length} group mile.`;draw();return false}
+  const r=Math.floor(pos/C),c=pos%C;cur=pos++;
+  let m=`(${r},${c}): `;
+  if(!land[r][c])m+='jungle hai, skip.';
+  else if(r&&land[r-1][c])m+='upar farmland hai, top-left nahi.';
+  else if(c&&land[r][c-1])m+='left mein farmland hai, top-left nahi.';
+  else{
+    let r2=r,c2=c;
+    while(r2+1<R&&land[r2+1][c])r2++;
+    while(c2+1<C&&land[r][c2+1])c2++;
+    groups.push([r,c,r2,c2]);m+=`top-left mila. Neeche aur right chalke corner (${r2},${c2}).`;
+  }
+  $('fmsg').textContent=m;draw();return true;
+}
+$('frun').onclick=()=>{if(pos>=R*C)freset();play(fstep)};
+$('fstep').onclick=()=>{stop();fstep()};
+$('freset').onclick=freset;
+$('fclear').onclick=()=>{land=land.map(r=>r.map(()=>0));freset()};
+
+/* BFS */
+let adj,x,level,q,found,now,xy;
+function parse(){
+  const a=JSON.parse($('adj').value);
+  if(!Array.isArray(a)||!a.length||a.length>30)throw Error('1 se 30 vertices do.');
+  if(!a.every(l=>Array.isArray(l)&&l.every(v=>Number.isInteger(v)&&v>=0&&v<a.length)))throw Error(`Har neighbour 0 se ${a.length-1} ke beech hona chahiye.`);
+  const t=Number($('x').value);
+  if(!Number.isInteger(t)||t<0||t>=a.length)throw Error(`x 0 se ${a.length-1} ke beech do.`);
+  return[a,t];
+}
+function layout(){
+  const d=adj.map(()=>-1);d[0]=0;const o=[0];
+  for(let i=0;i<o.length;i++)for(const v of adj[o[i]])if(d[v]<0){d[v]=d[o[i]]+1;o.push(v)}
+  const max=Math.max(...d),rows=[];
+  d.forEach((l,v)=>(rows[l<0?max+1:l]??=[]).push(v));
+  const W=Math.max(360,...rows.map(r=>r.length*48));
+  xy=[];rows.forEach((r,i)=>r.forEach((v,j)=>xy[v]=[W*(j+1)/(r.length+1),36+i*76]));
+  $('svg').setAttribute('viewBox',`0 0 ${W} ${rows.length*76}`);
+}
+function gdraw(){
+  let s='';
+  adj.forEach((l,u)=>l.forEach(v=>{s+=`<line x1="${xy[u][0]}" y1="${xy[u][1]}" x2="${xy[v][0]}" y2="${xy[v][1]}" stroke="var(--line)" stroke-width="2"/>`}));
+  xy.forEach(([a,b],v)=>{
+    const seen=level[v]>=0;
+    s+=`<circle cx="${a}" cy="${b}" r="17" fill="${seen?'var(--accent)':'var(--panel)'}" stroke="${v===now?'var(--hot)':v===x?'var(--crop)':'var(--accent)'}" stroke-width="${v===now||v===x?5:2}"/>`+
+    `<text x="${a}" y="${b+5}" text-anchor="middle" font-size="14" fill="${seen?'var(--on)':'var(--fg)'}">${v}</text>`+
+    (seen?`<text x="${a}" y="${b+32}" text-anchor="middle" font-size="11" fill="var(--mute)">L${level[v]}</text>`:'');
+  });
+  $('svg').innerHTML=s;$('gq').textContent='['+q.join(', ')+']';
+}
+function greset(){
+  stop();
+  try{[adj,x]=parse()}catch(e){
+    $('gmsg').textContent=e instanceof SyntaxError?'List ka format galat hai. Jaise: [[1],[0]]':e.message;
+    $('gmsg').className='warn';$('grun').disabled=$('gstep').disabled=true;return;
+  }
+  level=adj.map(()=>-1);level[0]=0;q=[0];found=false;now=-1;
+  $('grun').disabled=$('gstep').disabled=false;
+  $('gmsg').className='';$('gmsg').textContent=`BFS 0 se shuru hoga. x = ${x} (peela ring).`;
+  layout();gdraw();
+}
+function gstep(){
+  if(found)return false;
+  if(!q.length){found=true;now=-1;$('gmsg').textContent=`Queue khali. ${x} reachable nahi, answer -1.`;gdraw();return false}
+  now=q.shift();
+  if(now===x){found=true;$('gmsg').textContent=`${x} mil gaya. Answer: ${level[x]}`;gdraw();return false}
+  const added=[];
+  for(const v of adj[now])if(level[v]<0){level[v]=level[now]+1;q.push(v);added.push(v)}
+  $('gmsg').textContent=`${now} nikala (level ${level[now]}). ${added.length?'Queue mein daale: '+added.join(', '):'Koi naya neighbour nahi.'}`;
+  gdraw();return true;
+}
+$('grun').onclick=()=>{if(found)greset();play(gstep)};
+$('gstep').onclick=()=>{stop();gstep()};
+$('greset').onclick=greset;
+$('adj').oninput=$('x').oninput=greset;
+$('ex2').onclick=()=>{$('adj').value='[[1,2],[0,3],[0,5],[1],[6],[2],[4]]';$('x').value=4;greset()};
+
+function tab(n){stop();[1,2].forEach(i=>{$('t'+i).setAttribute('aria-selected',i===n);$('p'+i).hidden=i!==n})}
+$('t1').onclick=()=>tab(1);$('t2').onclick=()=>tab(2);
+freset();greset();
+</script>
